@@ -298,7 +298,7 @@ export default function App() {
     <div className="min-h-screen bg-white text-gray-900">
       {/* Nav */}
       <header className="border-b border-gray-100 sticky top-0 bg-white/95 backdrop-blur-sm z-10">
-        <div className="max-w-3xl mx-auto px-6 h-14 flex items-center justify-between">
+        <div className="max-w-4xl mx-auto px-6 h-14 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <span className="text-2xl select-none" role="img" aria-label="MRT">🚇</span>
             <div>
@@ -322,7 +322,7 @@ export default function App() {
       </header>
 
       {/* Hero */}
-      <main className="max-w-3xl mx-auto px-6 pt-12 pb-20">
+      <main className="max-w-4xl mx-auto px-6 pt-12 pb-20">
         <h1 className="text-3xl font-bold text-gray-900 leading-snug mb-4">
           MCP server for Singapore's MRT station exits
         </h1>
