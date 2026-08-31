@@ -1,0 +1,1 @@
+- [Git history rewrites](git-history-rewrites.md) — preserve a rollback bundle and verify exact remote tips before replacing shared history.
