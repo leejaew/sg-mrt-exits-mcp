@@ -1,5 +1,5 @@
 from api_client import fetch_exits
-from geo_utils import format_coords_plain, display_station_name, normalize_exit_code
+from geo_utils import canonicalize_exit_code, format_coords_plain, display_station_name, normalize_exit_code
 from maps_links import maps_link_block
 from validators import validate_string
 
@@ -31,7 +31,7 @@ async def get_exit_map_view(station_name: str, exit_code: str) -> str:
     )
 
     if match is None:
-        available = ", ".join(sorted({e["exit_code"] for e in result}))
+        available = ", ".join(sorted({canonicalize_exit_code(e["exit_code"]) for e in result}))
         return (
             f"Exit '{exit_code}' not found at station matching '{station_name}'. "
             f"Available exits: {available}. "
@@ -43,7 +43,7 @@ async def get_exit_map_view(station_name: str, exit_code: str) -> str:
     links = maps_link_block(match["lat"], match["lng"])
 
     return (
-        f"Station: {display} — {match['exit_code']}\n"
+        f"Station: {display} — {canonicalize_exit_code(match['exit_code'])}\n"
         f"Location: {coords}\n\n"
         f"Google Maps links:\n{links}"
     )
