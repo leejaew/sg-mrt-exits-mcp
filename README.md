@@ -224,7 +224,7 @@ Credentials (`API_BASE_URL`, `API_ENDPOINT_PATH`, `API_USERNAME`, `API_TOKEN`) a
 | Endpoint path | Configured via `API_ENDPOINT_PATH` Secret |
 | Auth | HTTP Basic Auth (`API_USERNAME:API_TOKEN`, Base64-encoded) |
 | Filter | `?properties[STATION_NA]=<name>` (optional; supports wildcards) |
-| Dataset | 597 exits across 186 stations (full active MRT/LRT network) |
+| Dataset | 624 exits across 193 station names (LTA dataset updated 16 December 2026) |
 
 ---
 
@@ -261,7 +261,9 @@ Your API must return GeoJSON records with the following structure for all 15 too
 }
 ```
 
-The key fields are `STATION_NA` (station name in uppercase), `EXIT_CODE` (exit label), and `geometry.coordinates` (a `"longitude, latitude"` string). Optional filtering via `?properties[STATION_NA]=<name>` is also supported for station-name search performance, but the server will fall back to full-dataset filtering in memory if the parameter is not supported.
+The key fields are `STATION_NA` (station name in uppercase, or an LTA station code such as `DT36`), `EXIT_CODE` (exit label, either `Exit 1` or a bare code such as `1`), and `geometry.coordinates` (a `"longitude, latitude"` string, or a GeoJSON `[longitude, latitude]` pair). Optional filtering via `?properties[STATION_NA]=<name>` is also supported for station-name search performance, but the server will fall back to full-dataset filtering in memory if the parameter is not supported.
+
+The 16 December 2026 dataset update added exits for TEL5, DTL3e, Circle Line 6, and Punggol Coast, and stored several of those stations under their station codes (`TE30`, `DT36`, `DT37 / TE31`, `CC30`, `CC31`, `CC32`, `NE18`) rather than full names. Existing extra exits for Paya Lebar (`CC9`), Hume (`DT4`), and Telok Ayer (`DT18`) use the same code-keyed form. The server resolves those codes to station names before line and station lookups.
 
 ---
 
@@ -269,7 +271,11 @@ The key fields are `STATION_NA` (station name in uppercase), `EXIT_CODE` (exit l
 
 ### Flexible exit code matching
 
-`get_exit_detail` and `get_exit_map_view` accept exit codes in any format — `"B"`, `"b"`, `"Exit B"`, or `"exit b"` all resolve to the same exit. The server normalises both the input and the stored value before comparing, so AI agents do not need to know the exact casing or prefix the API uses internally.
+`get_exit_detail` and `get_exit_map_view` accept exit codes in any format — `"B"`, `"b"`, `"Exit B"`, `"exit b"`, `"1"`, or `"Exit 1"` all resolve to the same exit. The server normalises both the input and the stored value before comparing, so AI agents do not need to know the exact casing or prefix the API uses internally. Bare codes from the dataset are shown with an `Exit ` prefix.
+
+### Station names and station codes
+
+Station search and `list_exits_by_line` accept a full station name (`Xilin`, `Sungei Bedok`, `XILIN MRT STATION`) or the code LTA stored in `STATION_NA` (`DT36`, `DT37 / TE31`, `TE30`, `CC30`, `NE18`, `CC9`, `DT4`, `DT18`). Code-keyed exits are grouped under the station name, so Sungei Bedok appears on both the Thomson-East Coast Line and the Downtown Line, and Paya Lebar's `CC9` exits are listed with the rest of that station.
 
 ### Tourist guide — configurable result count
 
@@ -287,7 +293,7 @@ The key fields are `STATION_NA` (station name in uppercase), `EXIT_CODE` (exit l
 
 ## Performance
 
-The server caches the full 597-exit dataset in memory after the first fetch. All subsequent calls to spatial, density, and line tools read from that in-memory cache at effectively zero cost. Station-name search tools use a three-tier strategy: in-memory filter first (when cache is warm), falling back to a filtered API query, then a full-dataset fallback.
+The server caches the full exit dataset in memory after the first fetch (624 exits in the 16 December 2026 LTA update). All subsequent calls to spatial, density, and line tools read from that in-memory cache at effectively zero cost. Station-name search tools use a three-tier strategy: in-memory filter first (when cache is warm), falling back to a filtered API query, then a full-dataset fallback.
 
 Landmark geocoding results (Nominatim lookups) are also cached in memory for the process lifetime — repeated lookups of the same place skip the Nominatim round-trip entirely.
 

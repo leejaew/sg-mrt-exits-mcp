@@ -1,17 +1,29 @@
 import math
 
 
-def parse_coordinates(coord_string: str) -> tuple[float, float]:
+def parse_coordinates(coordinates: str | list | tuple) -> tuple[float, float]:
     """
-    Parse the API coordinate string and return (latitude, longitude).
+    Parse exit coordinates and return (latitude, longitude).
 
-    The API returns coordinates as a string in GeoJSON order: "longitude, latitude".
-    This function swaps them to the conventional (lat, lng) tuple.
+    Accepts the wrapped API's GeoJSON-order string ("longitude, latitude")
+    and a standard GeoJSON position ``[longitude, latitude]``.
 
     Example input:  "103.83363541399386, 1.3640371821656152"
     Example output: (1.3640371821656152, 103.83363541399386)
     """
-    parts = coord_string.strip().split(", ")
+    if isinstance(coordinates, (list, tuple)):
+        if len(coordinates) < 2:
+            raise ValueError(f"Coordinate sequence is too short: {coordinates!r}")
+        lng = float(coordinates[0])
+        lat = float(coordinates[1])
+        return lat, lng
+
+    if not isinstance(coordinates, str):
+        raise ValueError(f"Unsupported coordinate value: {coordinates!r}")
+
+    parts = [part.strip() for part in coordinates.split(",")]
+    if len(parts) < 2 or not parts[0] or not parts[1]:
+        raise ValueError(f"Coordinate string is not 'longitude, latitude': {coordinates!r}")
     lng = float(parts[0])
     lat = float(parts[1])
     return lat, lng
@@ -64,13 +76,26 @@ def format_distance(metres: float) -> str:
 def display_station_name(station_na: str) -> str:
     """
     Strip the ' MRT STATION' or ' LRT STATION' suffix and title-case the result.
+
+    Station codes stored by LTA (for example 'DT36' or 'DT37 / TE31') are
+    resolved to the full station name first.
     Example: 'BRIGHT HILL MRT STATION' → 'Bright Hill'
     """
-    upper = station_na.upper()
+    # Imported lazily: line_lookup does not import geo_utils.
+    from line_lookup import STATION_LINE_MAP, canonical_station_name
+
+    canonical = canonical_station_name(station_na)
+    upper = canonical.upper()
+    if upper.endswith(" LRT STATION"):
+        base = canonical[: -len(" LRT STATION")].strip()
+        # Interchange complexes publish separate MRT and LRT exit rows.
+        if f"{base} MRT STATION" in STATION_LINE_MAP:
+            return f"{base.title()} LRT"
+        return base.title()
     for suffix in (" MRT STATION", " LRT STATION", " MRT", " LRT"):
         if upper.endswith(suffix):
-            return station_na[: -len(suffix)].strip().title()
-    return station_na.title()
+            return canonical[: -len(suffix)].strip().title()
+    return canonical.title()
 
 
 def format_timestamp(fmel_upd_d: float) -> str:
@@ -100,7 +125,8 @@ def normalize_exit_code(code: str) -> str:
     Normalise an exit code for flexible matching.
 
     Strips whitespace, lowercases, and removes the 'Exit ' prefix so that
-    both 'B' and 'Exit B' resolve to the same canonical form 'b'.
+    both 'B' and 'Exit B' — and both '1' and 'Exit 1' — resolve to the same
+    form.
 
     Examples:
         'B'      → 'b'
@@ -108,11 +134,33 @@ def normalize_exit_code(code: str) -> str:
         'exit b' → 'b'
         '1'      → '1'
         'Exit 1' → '1'
+        'E'      → 'e'
     """
-    c = code.strip().lower()
+    if code is None:
+        return ""
+    c = str(code).strip().lower()
     if c.startswith("exit "):
         c = c[5:].strip()
     return c
+
+
+def canonicalize_exit_code(code: str) -> str:
+    """
+    Return an exit label with a consistent 'Exit ' prefix.
+
+    LTA's December 2026 update stores some exits as bare codes ('1', 'E')
+    and others as 'Exit 1' / 'Exit E'. Both forms display as 'Exit 1' / 'Exit E'.
+    """
+    if code is None:
+        return ""
+    raw = str(code).strip()
+    if not raw:
+        return raw
+    body = raw[5:].strip() if raw.lower().startswith("exit ") else raw
+    if not body:
+        return raw
+    label = body if body.isdigit() else body.upper()
+    return f"Exit {label}"
 
 
 def bounding_box_description(exits: list[dict]) -> str:

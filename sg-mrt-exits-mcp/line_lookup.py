@@ -2,6 +2,10 @@
 Static mapping of MRT/LRT station names (as returned by the API, uppercase)
 to the transit line(s) they serve.
 
+LTA also publishes some exits under station codes (`DT36`, `DT37 / TE31`,
+`CC9`, and others). `canonical_station_name()` resolves those codes to the
+full names in this map so line and station lookups accept either form.
+
 Line codes
 ----------
 NSL  — North-South Line
@@ -92,6 +96,7 @@ STATION_LINE_MAP: dict[str, list[str]] = {
     "BUANGKOK MRT STATION": ["NEL"],
     "SENGKANG MRT STATION": ["NEL", "SLRT"],
     "PUNGGOL MRT STATION": ["NEL", "PLRT"],
+    "PUNGGOL COAST MRT STATION": ["NEL"],
     # ── Circle Line (CCL) ───────────────────────────────────────────────────
     "BRAS BASAH MRT STATION": ["CCL"],
     "ESPLANADE MRT STATION": ["CCL"],
@@ -115,6 +120,9 @@ STATION_LINE_MAP: dict[str, list[str]] = {
     "PASIR PANJANG MRT STATION": ["CCL"],
     "LABRADOR PARK MRT STATION": ["CCL"],
     "TELOK BLANGAH MRT STATION": ["CCL"],
+    "KEPPEL MRT STATION": ["CCL"],
+    "CANTONMENT MRT STATION": ["CCL"],
+    "PRINCE EDWARD ROAD MRT STATION": ["CCL"],
     "BAYFRONT MRT STATION": ["CCL", "DTL"],
     # ── Downtown Line (DTL) ─────────────────────────────────────────────────
     "BUKIT PANJANG MRT STATION": ["DTL", "BPL"],
@@ -142,6 +150,7 @@ STATION_LINE_MAP: dict[str, list[str]] = {
     "TAMPINES WEST MRT STATION": ["DTL"],
     "TAMPINES EAST MRT STATION": ["DTL"],
     "UPPER CHANGI MRT STATION": ["DTL"],
+    "XILIN MRT STATION": ["DTL"],
     # ── Thomson-East Coast Line (TEL) ───────────────────────────────────────
     "WOODLANDS NORTH MRT STATION": ["TEL"],
     "WOODLANDS SOUTH MRT STATION": ["TEL"],
@@ -157,6 +166,7 @@ STATION_LINE_MAP: dict[str, list[str]] = {
     "HAVELOCK MRT STATION": ["TEL"],
     "MAXWELL MRT STATION": ["TEL"],
     "SHENTON WAY MRT STATION": ["TEL"],
+    "MARINA SOUTH MRT STATION": ["TEL"],
     "GARDENS BY THE BAY MRT STATION": ["TEL"],
     "FOUNDERS' MEMORIAL MRT STATION": ["TEL"],
     "TANJONG RHU MRT STATION": ["TEL"],
@@ -167,8 +177,10 @@ STATION_LINE_MAP: dict[str, list[str]] = {
     "SIGLAP MRT STATION": ["TEL"],
     "BAYSHORE MRT STATION": ["TEL"],
     "BEDOK SOUTH MRT STATION": ["TEL"],
-    "SUNGEI BEDOK MRT STATION": ["TEL"],
+    "SUNGEI BEDOK MRT STATION": ["TEL", "DTL"],
     # ── Bukit Panjang LRT (BPL) ────────────────────────────────────────────
+    "BUKIT PANJANG LRT STATION": ["BPL"],
+    "CHOA CHU KANG LRT STATION": ["BPL"],
     "SOUTH VIEW LRT STATION": ["BPL"],
     "KEAT HONG LRT STATION": ["BPL"],
     "TECK WHYE LRT STATION": ["BPL"],
@@ -196,6 +208,7 @@ STATION_LINE_MAP: dict[str, list[str]] = {
     "TONGKANG LRT STATION": ["SLRT"],
     "RENJONG LRT STATION": ["SLRT"],
     # ── Punggol LRT (PLRT) ─────────────────────────────────────────────────
+    "PUNGGOL LRT STATION": ["PLRT"],
     "COVE LRT STATION": ["PLRT"],
     "MERIDIAN LRT STATION": ["PLRT"],
     "CORAL EDGE LRT STATION": ["PLRT"],
@@ -254,3 +267,64 @@ def get_stations_for_line(line_code: str) -> list[str]:
     return [
         station for station, lines in STATION_LINE_MAP.items() if line_code in lines
     ]
+
+
+# LTA sometimes stores STATION_NA as a station code instead of the full name.
+# Values are the spellings callers and the dataset actually use. Compact
+# forms (spaces removed) are indexed so "DT37/TE31" and "DT37 / TE31"
+# resolve to the same station.
+STATION_CODE_ALIASES: dict[str, tuple[str, ...]] = {
+    "BEDOK SOUTH MRT STATION": ("TE30",),
+    "XILIN MRT STATION": ("DT36",),
+    "SUNGEI BEDOK MRT STATION": (
+        "DT37 / TE31",
+        "DT37/TE31",
+        "TE31 / DT37",
+        "TE31/DT37",
+        "DT37",
+        "TE31",
+    ),
+    "KEPPEL MRT STATION": ("CC30",),
+    "CANTONMENT MRT STATION": ("CC31",),
+    "PRINCE EDWARD ROAD MRT STATION": ("CC32",),
+    "PUNGGOL COAST MRT STATION": ("NE18",),
+    "PAYA LEBAR MRT STATION": ("CC9",),
+    "HUME MRT STATION": ("DT4",),
+    "TELOK AYER MRT STATION": ("DT18",),
+}
+
+
+def _compact_code(value: str) -> str:
+    """Uppercase and remove whitespace so code spellings compare equally."""
+    return "".join(value.upper().split())
+
+
+_CODE_TO_CANONICAL: dict[str, str] = {
+    _compact_code(alias): station
+    for station, aliases in STATION_CODE_ALIASES.items()
+    for alias in aliases
+}
+
+
+def canonical_station_name(name: str) -> str:
+    """
+    Return the full uppercase station name for a dataset or user value.
+
+    Full names pass through unchanged. LTA station codes, including
+    interchange forms such as ``DT37 / TE31``, resolve to that station's
+    full name. Unknown values are uppercased and returned as given.
+    """
+    cleaned = " ".join(str(name).strip().upper().split())
+    if not cleaned:
+        return cleaned
+    return _CODE_TO_CANONICAL.get(_compact_code(cleaned), cleaned)
+
+
+def station_code_aliases(station_na: str) -> tuple[str, ...]:
+    """Return dataset/user code spellings for a station, if any are known."""
+    return STATION_CODE_ALIASES.get(canonical_station_name(station_na), ())
+
+
+def station_lines(station_na: str) -> list[str]:
+    """Return line codes for a full station name or an LTA station code."""
+    return list(STATION_LINE_MAP.get(canonical_station_name(station_na), []))

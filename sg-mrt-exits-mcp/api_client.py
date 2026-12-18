@@ -4,7 +4,8 @@ import re
 import time
 import httpx
 from config import API_USERNAME, API_TOKEN, get_api_url, CACHE_TTL_SECONDS, API_MAX_CONCURRENCY
-from geo_utils import parse_coordinates
+from geo_utils import canonicalize_exit_code, parse_coordinates
+from line_lookup import canonical_station_name, station_code_aliases
 
 
 # ── Outbound concurrency limiter ──────────────────────────────────────────────
@@ -85,6 +86,23 @@ def _wildcard_to_regex(pattern: str) -> re.Pattern:
     return re.compile(regex_body, re.IGNORECASE)
 
 
+def station_matches(pattern: re.Pattern, station_na: str) -> bool:
+    """
+    Return True when a station-name pattern matches this exit's station.
+
+    Matches the stored value, its full station name, and any LTA station
+    code for that station. A lookup for 'Xilin' therefore hits records
+    stored as 'DT36', and a lookup for 'DT36' hits 'XILIN MRT STATION'.
+    """
+    raw = str(station_na or "")
+    if pattern.search(raw):
+        return True
+    canonical = canonical_station_name(raw)
+    if canonical != raw.upper() and pattern.search(canonical):
+        return True
+    return any(pattern.search(alias) for alias in station_code_aliases(canonical))
+
+
 async def _fetch_raw(params: dict) -> list[dict] | str:
     """
     Internal: send one HTTP request to the API and return raw records or an
@@ -135,6 +153,7 @@ async def fetch_exits(station_name: str | None = None) -> list[dict] | str:
     Supported query formats:
         - Plain text:  'orchard'        → substring match across all stations
         - Full name:   'ORCHARD MRT STATION' → exact API match
+        - Station code:'DT36' or 'TE30' → the station LTA stored under that code
         - Prefix glob: 'bishan*'        → API-native prefix search
         - Suffix glob: '*hill'          → client-side fallback (regex)
         - Infix glob:  '*central*'      → client-side fallback (regex)
@@ -162,7 +181,7 @@ async def fetch_exits(station_name: str | None = None) -> list[dict] | str:
     # Tier 0: Cache warm — filter in memory, no network round-trip
     now = time.monotonic()
     if _cache["data"] is not None and (now - _cache["ts"]) < CACHE_TTL_SECONDS:
-        matches = [e for e in _cache["data"] if pattern.search(e.get("station_na", ""))]
+        matches = [e for e in _cache["data"] if station_matches(pattern, e.get("station_na", ""))]
         if matches:
             return matches
         # No cache match → could be a brand-new station; fall through to API
@@ -180,7 +199,7 @@ async def fetch_exits(station_name: str | None = None) -> list[dict] | str:
     if isinstance(all_exits, str):
         return all_exits
 
-    return [e for e in all_exits if pattern.search(e.get("station_na", ""))]
+    return [e for e in all_exits if station_matches(pattern, e.get("station_na", ""))]
 
 
 async def fetch_all_exits() -> list[dict] | str:
@@ -232,11 +251,12 @@ def _parse_records(raw_records: list[dict]) -> list[dict]:
             skipped += 1
             continue
 
+        raw_name = props.get("STATION_NA", "") or ""
         parsed.append(
             {
-                "object_id": props.get("OBJECT_ID"),
-                "station_na": props.get("STATION_NA", ""),
-                "exit_code": props.get("EXIT_CODE", ""),
+                "object_id": props.get("OBJECT_ID", props.get("OBJECTID")),
+                "station_na": canonical_station_name(str(raw_name)),
+                "exit_code": canonicalize_exit_code(props.get("EXIT_CODE", "")),
                 "inc_crc": props.get("INC_CRC", ""),
                 "fmel_upd_d": props.get("FMEL_UPD_D", 0.0),
                 "lat": lat,

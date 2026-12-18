@@ -1,5 +1,12 @@
 from api_client import fetch_exits
-from geo_utils import format_coords_plain, display_station_name, format_timestamp, normalize_exit_code
+from geo_utils import (
+    canonicalize_exit_code,
+    display_station_name,
+    format_coords_plain,
+    format_timestamp,
+    normalize_exit_code,
+)
+from line_lookup import canonical_station_name
 from validators import validate_string
 
 
@@ -28,14 +35,14 @@ async def search_exits_by_station(station_name: str) -> str:
     ]
     grouped: dict[str, list[dict]] = {}
     for exit_rec in result:
-        grouped.setdefault(exit_rec["station_na"], []).append(exit_rec)
+        grouped.setdefault(canonical_station_name(exit_rec["station_na"]), []).append(exit_rec)
 
     for station_na, exits in sorted(grouped.items()):
         display = display_station_name(station_na)
         lines.append(f"\n{display} ({len(exits)} exit(s)):")
-        for e in sorted(exits, key=lambda x: x["exit_code"]):
+        for e in sorted(exits, key=lambda x: canonicalize_exit_code(x["exit_code"])):
             coords = format_coords_plain(e["lat"], e["lng"])
-            lines.append(f"  • {e['exit_code']} — {coords}")
+            lines.append(f"  • {canonicalize_exit_code(e['exit_code'])} — {coords}")
 
     return "\n".join(lines)
 
@@ -66,7 +73,7 @@ async def get_exit_detail(station_name: str, exit_code: str) -> str:
     )
 
     if match is None:
-        available = ", ".join(sorted({e["exit_code"] for e in result}))
+        available = ", ".join(sorted({canonicalize_exit_code(e["exit_code"]) for e in result}))
         return (
             f"Exit '{exit_code}' not found at station matching '{station_name}'. "
             f"Available exits: {available}. "
@@ -79,7 +86,7 @@ async def get_exit_detail(station_name: str, exit_code: str) -> str:
 
     return (
         f"Station:      {display}\n"
-        f"Exit code:    {match['exit_code']}\n"
+        f"Exit code:    {canonicalize_exit_code(match['exit_code'])}\n"
         f"Location:     {coords}\n"
         f"Object ID:    {match['object_id']}\n"
         f"Last updated: {updated}"

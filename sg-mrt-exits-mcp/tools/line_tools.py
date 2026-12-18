@@ -1,6 +1,11 @@
 from api_client import fetch_exits, fetch_all_exits
-from geo_utils import format_coords_plain, display_station_name, bounding_box_description
-from line_lookup import resolve_line_code, get_stations_for_line
+from geo_utils import (
+    bounding_box_description,
+    canonicalize_exit_code,
+    display_station_name,
+    format_coords_plain,
+)
+from line_lookup import canonical_station_name, resolve_line_code, station_lines
 from validators import validate_string
 
 
@@ -24,10 +29,6 @@ async def list_exits_by_line(line_code: str) -> str:
             "Full names like 'Thomson-East Coast Line' are also accepted."
         )
 
-    stations = get_stations_for_line(resolved)
-    if not stations:
-        return f"No stations found for line '{resolved}'."
-
     # Fetch the full dataset once (served from cache on warm calls).
     # Filtering in memory avoids one API call per station — a line like EWL
     # has 34 stations, so this turns O(N) network round-trips into O(1).
@@ -35,26 +36,27 @@ async def list_exits_by_line(line_code: str) -> str:
     if isinstance(all_exits, str):
         return all_exits
 
-    station_set = set(stations)
+    # Group by canonical name so a code-keyed row such as 'DT36' or
+    # 'DT37 / TE31' joins the same station as a full-name row.
     by_station: dict[str, list[dict]] = {}
     for e in all_exits:
-        if e["station_na"] in station_set:
-            by_station.setdefault(e["station_na"], []).append(e)
+        canonical = canonical_station_name(e.get("station_na", ""))
+        if resolved not in station_lines(canonical):
+            continue
+        by_station.setdefault(canonical, []).append(e)
 
     lines_out: list[str] = [
         f"MRT exits on the {resolved} ({line_code.upper()}) line:\n"
     ]
     total_exits = 0
 
-    for station_na in sorted(station_set):
-        exits = by_station.get(station_na)
-        if not exits:
-            continue
+    for station_na in sorted(by_station):
+        exits = by_station[station_na]
         display = display_station_name(station_na)
         lines_out.append(f"\n{display} ({len(exits)} exit(s)):")
-        for e in sorted(exits, key=lambda x: x["exit_code"]):
+        for e in sorted(exits, key=lambda x: canonicalize_exit_code(x["exit_code"])):
             coords = format_coords_plain(e["lat"], e["lng"])
-            lines_out.append(f"  • {e['exit_code']} — {coords}")
+            lines_out.append(f"  • {canonicalize_exit_code(e['exit_code'])} — {coords}")
         total_exits += len(exits)
 
     lines_out.append(f"\nTotal: {total_exits} exits across {len(by_station)} station(s).")
@@ -87,9 +89,9 @@ async def get_station_footprint(station_name: str) -> str:
     bbox = bounding_box_description(exits)
 
     lines: list[str] = [f"Spatial footprint of {display} ({len(exits)} exit(s)):\n"]
-    for e in sorted(exits, key=lambda x: x["exit_code"]):
+    for e in sorted(exits, key=lambda x: canonicalize_exit_code(x["exit_code"])):
         coords = format_coords_plain(e["lat"], e["lng"])
-        lines.append(f"  • {e['exit_code']} — {coords}")
+        lines.append(f"  • {canonicalize_exit_code(e['exit_code'])} — {coords}")
 
     lines.append(f"\nSpread summary: {bbox}")
     return "\n".join(lines)
